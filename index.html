@@ -20,6 +20,10 @@
   .brand-sub{font-size:.75rem;color:var(--muted)}
   .month-badge{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 18px;font-size:.85rem;color:var(--muted);display:flex;align-items:center;gap:8px}
   .month-badge strong{color:var(--text);font-size:1rem}
+  .sync-status{display:flex;align-items:center;gap:6px;font-size:.78rem;padding:6px 14px;border-radius:8px;background:var(--card);border:1px solid var(--border)}
+  .sync-dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+  .sync-dot.off{background:var(--accent2);animation:none}
   .container{max-width:1100px;margin:0 auto;padding:28px 20px}
   .summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:28px}
   .stat-card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:20px 22px;position:relative;overflow:hidden}
@@ -51,18 +55,13 @@
   .btn-green:hover{background:#36c490;transform:translateY(-1px)}
   .btn-danger{background:transparent;border:1px solid var(--accent2);color:var(--accent2);padding:5px 10px;font-size:.75rem;border-radius:6px;cursor:pointer;font-family:var(--font);font-weight:600}
   .btn-danger:hover{background:rgba(255,101,132,.1)}
-  .btn-sm{padding:6px 12px;font-size:.78rem}
-
-  /* Budget items */
   .budget-list{display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
   .budget-item{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 14px;display:flex;align-items:center;gap:10px}
   .budget-item-info{flex:1;min-width:0}
-  .budget-item-source{font-size:.72rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .budget-item-amount{font-size:1rem;font-weight:700;color:var(--green);white-space:nowrap}
   .budget-total-row{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:rgba(108,99,255,.08);border:1px solid rgba(108,99,255,.2);border-radius:10px;margin-bottom:4px}
   .budget-total-label{font-size:.78rem;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.4px}
   .budget-total-val{font-size:1.1rem;font-weight:900;color:var(--accent)}
-
   .chart-bars{display:flex;flex-direction:column;gap:10px;margin-top:12px}
   .bar-row{display:flex;align-items:center;gap:10px}
   .bar-label{width:110px;font-size:.75rem;color:var(--muted);flex-shrink:0}
@@ -92,15 +91,23 @@
   .legend-label{flex:1;color:var(--muted)}
   .legend-pct{font-weight:700;color:var(--text)}
   .legend-amt{color:var(--muted);font-size:.72rem;margin-left:6px}
-
-  /* income progress bar */
   .income-bar-wrap{margin-top:12px}
   .income-bar-label{display:flex;justify-content:space-between;font-size:.75rem;color:var(--muted);margin-bottom:6px}
   .income-bar-track{background:var(--surface);border-radius:6px;height:8px;overflow:hidden}
   .income-bar-fill{height:100%;border-radius:6px;background:linear-gradient(90deg,var(--green),var(--accent));transition:width .5s}
+  .loading-overlay{position:fixed;inset:0;background:rgba(15,17,23,.8);z-index:500;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px}
+  .spinner{width:40px;height:40px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .loading-text{color:var(--muted);font-size:.88rem}
 </style>
 </head>
 <body>
+
+<div id="loadingOverlay" class="loading-overlay">
+  <div class="spinner"></div>
+  <div class="loading-text">Loading data from Google Sheets...</div>
+</div>
+
 <header>
   <div class="header-brand">
     <div class="logo-circle">💸</div>
@@ -109,14 +116,19 @@
       <div class="brand-sub">Monthly Expense Tracker</div>
     </div>
   </div>
-  <div class="month-badge">
-    <span>📅</span>
-    <strong id="currentMonthLabel">—</strong>
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <div class="sync-status">
+      <div class="sync-dot" id="syncDot"></div>
+      <span id="syncLabel">Syncing...</span>
+    </div>
+    <div class="month-badge">
+      <span>📅</span>
+      <strong id="currentMonthLabel">—</strong>
+    </div>
   </div>
 </header>
 
 <div class="container">
-  <!-- Summary -->
   <div class="summary">
     <div class="stat-card purple"><div class="stat-label">Total Budget</div><div class="stat-value purple" id="budgetDisplay">0.00</div><div class="stat-sub">USD (all sources)</div></div>
     <div class="stat-card red"><div class="stat-label">Total Spent</div><div class="stat-value red" id="totalDisplay">0.00</div><div class="stat-sub">USD</div></div>
@@ -125,13 +137,11 @@
   </div>
 
   <div class="main-grid">
-    <!-- LEFT -->
     <div>
-      <!-- Donut -->
       <div class="panel">
         <div class="panel-title"><span>🍩</span> Spending by Category</div>
         <div class="donut-wrap">
-          <svg class="donut-svg" id="donutSvg" width="200" height="200" viewBox="0 0 200 200">
+          <svg class="donut-svg" width="200" height="200" viewBox="0 0 200 200">
             <circle cx="100" cy="100" r="70" fill="none" stroke="var(--surface)" stroke-width="32"/>
             <g id="donutArcs"></g>
             <text id="donutCenter" x="100" y="95" text-anchor="middle" fill="var(--muted)" font-size="11" font-family="Inter,sans-serif">No data</text>
@@ -140,20 +150,15 @@
           <div class="donut-legend" id="donutLegend"></div>
         </div>
       </div>
-
-      <!-- Bar chart -->
       <div class="panel">
         <div class="panel-title"><span>📊</span> Bar Chart</div>
         <div class="chart-bars" id="chartBars"><div class="empty-state" style="padding:16px 0">No data yet</div></div>
       </div>
-
-      <!-- Table -->
       <div class="panel">
         <div class="panel-title"><span>📋</span> Expense Log</div>
         <div class="filter-bar">
           <select id="filterCat" onchange="renderAll()"><option value="">All Categories</option></select>
           <input type="month" id="filterMonth" onchange="renderAll()" />
-          <div class="spacer"></div>
         </div>
         <div class="table-wrap">
           <table>
@@ -164,9 +169,7 @@
       </div>
     </div>
 
-    <!-- RIGHT -->
     <div>
-      <!-- Add expense -->
       <div class="panel">
         <div class="panel-title"><span>➕</span> Add Expense</div>
         <div class="form-grid">
@@ -190,28 +193,17 @@
         </div>
       </div>
 
-      <!-- Budget sources -->
       <div class="panel">
         <div class="panel-title"><span>💰</span> Budget Sources</div>
-
-        <!-- existing budgets list -->
         <div class="budget-list" id="budgetList"></div>
-
-        <!-- total -->
         <div class="budget-total-row">
           <span class="budget-total-label">Total Budget</span>
           <span class="budget-total-val" id="budgetTotalLabel">$0.00</span>
         </div>
-
-        <!-- spent progress -->
         <div class="income-bar-wrap">
-          <div class="income-bar-label">
-            <span>Spent</span>
-            <span id="budgetPctLabel">0%</span>
-          </div>
+          <div class="income-bar-label"><span>Spent</span><span id="budgetPctLabel">0%</span></div>
           <div class="income-bar-track"><div class="income-bar-fill" id="budgetBar" style="width:0%"></div></div>
         </div>
-
         <div style="margin-top:16px;padding-top:16px;border-top:1px solid var(--border)">
           <div class="panel-title" style="margin-bottom:12px"><span>➕</span> Add Budget Source</div>
           <div class="form-grid">
@@ -228,8 +220,11 @@
 <div id="toast"></div>
 
 <script>
-let expenses = JSON.parse(localStorage.getItem('expenses') || '[]');
-let budgets  = JSON.parse(localStorage.getItem('budgets')  || '[]'); // [{id, source, amount}]
+// ── Google Sheets API URL ──────────────────────────────
+const SHEET_URL = 'https://script.google.com/macros/s/AKfycbwOxFrBYDRWxlLiH0ip4bicCqYj11hQA-4JSFKLCpj7zDswSO3_EBVj0Y5DDH5b2p21Mg/exec';
+
+let expenses = [];
+let budgets  = [];
 
 const COLORS = {
   '🍔 Food & Drinks':'#ff6584','🏠 Housing & Rent':'#6c63ff','🚗 Transportation':'#ffd166',
@@ -238,130 +233,188 @@ const COLORS = {
   '✈️ Travel':'#34d399','🎁 Gifts':'#c084fc','📦 Other':'#94a3b8'
 };
 
-window.onload = () => {
+// ── Init ───────────────────────────────────────────────
+window.onload = async () => {
   document.getElementById('expDate').value = today();
   document.getElementById('filterMonth').value = today().slice(0,7);
   document.getElementById('currentMonthLabel').textContent =
     new Date().toLocaleDateString('en-US',{month:'long',year:'numeric'});
-  updateCatFilter();
-  renderAll();
+  await loadFromSheets();
 };
 
 function today(){ return new Date().toISOString().slice(0,10); }
 
-// ── Expenses ───────────────────────────────────────────
-function addExpense(){
-  const desc  = document.getElementById('expDesc').value.trim();
-  const amount= parseFloat(document.getElementById('expAmount').value);
-  const date  = document.getElementById('expDate').value;
-  const cat   = document.getElementById('expCat').value;
-  const note  = document.getElementById('expNote').value.trim();
+// ── Load from Sheets ───────────────────────────────────
+async function loadFromSheets() {
+  try {
+    const res = await fetch(SHEET_URL, {
+      method: 'POST',
+      body: JSON.stringify({type:'getAll'}),
+      headers: {'Content-Type':'application/json'}
+    });
+    const data = await res.json();
+    expenses = (data.expenses || []).map(e => ({
+      ...e,
+      amount: parseFloat(e.amount) || 0,
+      id: String(e.id)
+    }));
+    budgets = (data.budgets || []).map(b => ({
+      ...b,
+      amount: parseFloat(b.amount) || 0,
+      id: String(b.id)
+    }));
+    setSyncStatus(true);
+  } catch(err) {
+    setSyncStatus(false);
+    showToast('⚠️ Could not connect to Google Sheets');
+  }
+  document.getElementById('loadingOverlay').style.display = 'none';
+  updateCatFilter();
+  renderAll();
+}
+
+// ── Add Expense ────────────────────────────────────────
+async function addExpense() {
+  const desc   = document.getElementById('expDesc').value.trim();
+  const amount = parseFloat(document.getElementById('expAmount').value);
+  const date   = document.getElementById('expDate').value;
+  const cat    = document.getElementById('expCat').value;
+  const note   = document.getElementById('expNote').value.trim();
   if(!desc||isNaN(amount)||amount<=0||!date){showToast('⚠️ Please fill in all required fields');return;}
-  expenses.push({id:Date.now(),desc,amount,date,cat,note});
-  saveExpenses();
+
+  const entry = {id: String(Date.now()), desc, amount, date, cat, note};
+  expenses.push(entry);
+  updateCatFilter(); renderAll();
   document.getElementById('expDesc').value='';
   document.getElementById('expAmount').value='';
   document.getElementById('expNote').value='';
   document.getElementById('expDate').value=today();
-  updateCatFilter();
+  showToast('✅ Saving to Google Sheets...');
+
+  try {
+    await fetch(SHEET_URL, {
+      method:'POST',
+      body: JSON.stringify({type:'expense', data: entry}),
+      headers:{'Content-Type':'application/json'}
+    });
+    showToast('✅ Expense saved!');
+    setSyncStatus(true);
+  } catch {
+    showToast('⚠️ Saved locally, sync failed');
+    setSyncStatus(false);
+  }
+}
+
+// ── Delete Expense ─────────────────────────────────────
+async function deleteExpense(id) {
+  expenses = expenses.filter(e => e.id !== id);
   renderAll();
-  showToast('✅ Expense added!');
+  showToast('🗑️ Deleting...');
+  try {
+    await fetch(SHEET_URL, {
+      method:'POST',
+      body: JSON.stringify({type:'delete', sheetName:'Expenses', id}),
+      headers:{'Content-Type':'application/json'}
+    });
+    showToast('🗑️ Expense deleted');
+  } catch { showToast('⚠️ Delete sync failed'); }
 }
 
-function deleteExpense(id){
-  expenses=expenses.filter(e=>e.id!==id);
-  saveExpenses(); renderAll();
-  showToast('🗑️ Expense deleted');
-}
-
-// ── Budgets ────────────────────────────────────────────
-function addBudget(){
-  const source= document.getElementById('incSource').value.trim();
-  const amount= parseFloat(document.getElementById('incAmount').value);
+// ── Add Budget ─────────────────────────────────────────
+async function addBudget() {
+  const source = document.getElementById('incSource').value.trim();
+  const amount = parseFloat(document.getElementById('incAmount').value);
   if(!source||isNaN(amount)||amount<=0){showToast('⚠️ Please enter a source and amount');return;}
-  budgets.push({id:Date.now(),source,amount});
-  saveBudgets();
+
+  const entry = {id: String(Date.now()), source, amount};
+  budgets.push(entry);
+  renderAll();
   document.getElementById('incSource').value='';
   document.getElementById('incAmount').value='';
+  showToast('✅ Saving to Google Sheets...');
+
+  try {
+    await fetch(SHEET_URL, {
+      method:'POST',
+      body: JSON.stringify({type:'budget', data: entry}),
+      headers:{'Content-Type':'application/json'}
+    });
+    showToast('✅ Budget source saved!');
+    setSyncStatus(true);
+  } catch {
+    showToast('⚠️ Saved locally, sync failed');
+    setSyncStatus(false);
+  }
+}
+
+// ── Delete Budget ──────────────────────────────────────
+async function deleteBudget(id) {
+  budgets = budgets.filter(b => b.id !== id);
   renderAll();
-  showToast('✅ Budget source added!');
+  try {
+    await fetch(SHEET_URL, {
+      method:'POST',
+      body: JSON.stringify({type:'delete', sheetName:'Budget', id}),
+      headers:{'Content-Type':'application/json'}
+    });
+    showToast('🗑️ Budget source removed');
+  } catch { showToast('⚠️ Delete sync failed'); }
 }
 
-function deleteBudget(id){
-  budgets=budgets.filter(b=>b.id!==id);
-  saveBudgets(); renderAll();
-  showToast('🗑️ Budget source removed');
+// ── Sync status ────────────────────────────────────────
+function setSyncStatus(ok) {
+  document.getElementById('syncDot').className = 'sync-dot' + (ok ? '' : ' off');
+  document.getElementById('syncLabel').textContent = ok ? 'Synced with Sheets ✓' : 'Sync failed';
 }
 
-function totalBudget(){ return budgets.reduce((s,b)=>s+b.amount,0); }
-
-// ── Render all ─────────────────────────────────────────
-function renderAll(){
+// ── Render ─────────────────────────────────────────────
+function renderAll() {
   const filtered = filteredExpenses();
   const total    = filtered.reduce((s,e)=>s+e.amount,0);
-  const budget   = totalBudget();
-  const remaining= budget - total;
+  const budget   = budgets.reduce((s,b)=>s+b.amount,0);
   const pct      = budget>0 ? Math.min(total/budget*100,100) : 0;
-
   document.getElementById('budgetDisplay').textContent    = fmt(budget);
   document.getElementById('totalDisplay').textContent     = fmt(total);
-  document.getElementById('remainingDisplay').textContent = fmt(remaining);
+  document.getElementById('remainingDisplay').textContent = fmt(budget-total);
   document.getElementById('countDisplay').textContent     = filtered.length;
   document.getElementById('budgetTotalLabel').textContent = '$'+fmt(budget);
   document.getElementById('budgetPctLabel').textContent   = pct.toFixed(1)+'%';
   document.getElementById('budgetBar').style.width        = pct+'%';
   document.getElementById('budgetBar').style.background   =
-    pct>=100 ? 'var(--accent2)' : pct>=75 ? 'var(--yellow)' : 'linear-gradient(90deg,var(--green),var(--accent))';
-
-  renderBudgetList();
-  renderDonut(filtered);
-  renderBars(filtered);
-  renderTable(filtered);
+    pct>=100?'var(--accent2)':pct>=75?'var(--yellow)':'linear-gradient(90deg,var(--green),var(--accent))';
+  renderBudgetList(); renderDonut(filtered); renderBars(filtered); renderTable(filtered);
 }
 
-function filteredExpenses(){
-  const mon=document.getElementById('filterMonth').value;
-  const cat=document.getElementById('filterCat').value;
+function filteredExpenses() {
+  const mon = document.getElementById('filterMonth').value;
+  const cat = document.getElementById('filterCat').value;
   return expenses.filter(e=>(!mon||e.date.startsWith(mon))&&(!cat||e.cat===cat));
 }
 
-// ── Budget list ────────────────────────────────────────
-function renderBudgetList(){
-  const el=document.getElementById('budgetList');
-  if(!budgets.length){
-    el.innerHTML='<div style="font-size:.78rem;color:var(--muted);text-align:center;padding:8px 0">No budget sources yet</div>';
-    return;
-  }
-  el.innerHTML=budgets.map(b=>`
+function renderBudgetList() {
+  const el = document.getElementById('budgetList');
+  if(!budgets.length){el.innerHTML='<div style="font-size:.78rem;color:var(--muted);text-align:center;padding:8px 0">No budget sources yet</div>';return;}
+  el.innerHTML = budgets.map(b=>`
     <div class="budget-item">
-      <div class="budget-item-info">
-        <div style="font-weight:600;font-size:.85rem">${b.source}</div>
-      </div>
+      <div class="budget-item-info"><div style="font-weight:600;font-size:.85rem">${b.source}</div></div>
       <div class="budget-item-amount">$${fmt(b.amount)}</div>
-      <button class="btn btn-danger" style="padding:4px 8px;font-size:.7rem" onclick="deleteBudget(${b.id})">✕</button>
+      <button class="btn btn-danger" style="padding:4px 8px;font-size:.7rem" onclick="deleteBudget('${b.id}')">✕</button>
     </div>`).join('');
 }
 
-// ── Donut chart ────────────────────────────────────────
-function renderDonut(filtered){
+function renderDonut(filtered) {
   const totals={};
   filtered.forEach(e=>{totals[e.cat]=(totals[e.cat]||0)+e.amount;});
   const entries=Object.entries(totals).sort((a,b)=>b[1]-a[1]);
   const grand=entries.reduce((s,[,v])=>s+v,0);
   const arcsEl=document.getElementById('donutArcs');
   const legendEl=document.getElementById('donutLegend');
-  const centerEl=document.getElementById('donutCenter');
-  const totalEl=document.getElementById('donutTotal');
-  if(!entries.length){arcsEl.innerHTML='';legendEl.innerHTML='';centerEl.textContent='No data';totalEl.textContent='';return;}
+  if(!entries.length){arcsEl.innerHTML='';legendEl.innerHTML='';document.getElementById('donutCenter').textContent='No data';document.getElementById('donutTotal').textContent='';return;}
   const r=70,circ=2*Math.PI*r;
-  let startAngle=-Math.PI/2;
-  let arcHTML='',legendHTML='';
+  let startAngle=-Math.PI/2,arcHTML='',legendHTML='';
   entries.forEach(([cat,val])=>{
-    const pct=val/grand;
-    const angle=pct*2*Math.PI;
-    const color=COLORS[cat]||'#6c63ff';
-    const dashLen=pct*circ;
-    const rotateDeg=(startAngle+Math.PI/2)*(180/Math.PI);
+    const pct=val/grand,angle=pct*2*Math.PI,color=COLORS[cat]||'#6c63ff';
+    const dashLen=pct*circ,rotateDeg=(startAngle+Math.PI/2)*(180/Math.PI);
     arcHTML+=`<circle cx="100" cy="100" r="${r}" fill="none" stroke="${color}" stroke-width="32"
       stroke-dasharray="${dashLen.toFixed(2)} ${(circ-dashLen).toFixed(2)}"
       transform="rotate(${rotateDeg.toFixed(2)} 100 100)" style="transition:all .5s ease"/>`;
@@ -373,14 +426,12 @@ function renderDonut(filtered){
       <div class="legend-amt">$${fmt(val)}</div>
     </div>`;
   });
-  arcsEl.innerHTML=arcHTML;
-  legendEl.innerHTML=legendHTML;
-  centerEl.textContent='Total';
-  totalEl.textContent='$'+fmt(grand);
+  arcsEl.innerHTML=arcHTML; legendEl.innerHTML=legendHTML;
+  document.getElementById('donutCenter').textContent='Total';
+  document.getElementById('donutTotal').textContent='$'+fmt(grand);
 }
 
-// ── Bar chart ──────────────────────────────────────────
-function renderBars(filtered){
+function renderBars(filtered) {
   const totals={};
   filtered.forEach(e=>{totals[e.cat]=(totals[e.cat]||0)+e.amount;});
   const max=Math.max(...Object.values(totals),1);
@@ -395,8 +446,7 @@ function renderBars(filtered){
     </div>`).join('');
 }
 
-// ── Table ──────────────────────────────────────────────
-function renderTable(filtered){
+function renderTable(filtered) {
   const rows=[...filtered].sort((a,b)=>b.date.localeCompare(a.date));
   const tbody=document.getElementById('expenseTable');
   if(!rows.length){tbody.innerHTML='<tr><td colspan="5"><div class="empty-state"><div class="icon">🪙</div>No expenses yet</div></td></tr>';return;}
@@ -406,7 +456,7 @@ function renderTable(filtered){
       <td><div style="font-weight:600">${e.desc}</div>${e.note?`<div style="font-size:.72rem;color:var(--muted)">${e.note}</div>`:''}</td>
       <td><span class="cat-badge" style="background:${COLORS[e.cat]||'#6c63ff'}22;color:${COLORS[e.cat]||'#6c63ff'}">${e.cat}</span></td>
       <td style="font-weight:700;color:var(--accent2)">$${fmt(e.amount)}</td>
-      <td><button class="btn btn-danger" onclick="deleteExpense(${e.id})">Delete</button></td>
+      <td><button class="btn btn-danger" onclick="deleteExpense('${e.id}')">Delete</button></td>
     </tr>`).join('');
 }
 
@@ -417,8 +467,6 @@ function updateCatFilter(){
   sel.innerHTML='<option value="">All Categories</option>'+cats.map(c=>`<option ${c===val?'selected':''}>${c}</option>`).join('');
 }
 
-function saveExpenses(){localStorage.setItem('expenses',JSON.stringify(expenses));}
-function saveBudgets(){localStorage.setItem('budgets',JSON.stringify(budgets));}
 function fmt(n){return Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function formatDate(d){return new Date(d+'T00:00:00').toLocaleDateString('en-US',{day:'numeric',month:'short',year:'numeric'});}
 function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2800);}
