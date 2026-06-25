@@ -223,6 +223,31 @@
 // ── Google Sheets API URL ──────────────────────────────
 const SHEET_URL = 'https://script.google.com/macros/s/AKfycbxgj-FJTXp4ZUBo72AKo9P-asaAiQeAwpJUw2TU0zn-VRRrq7nm_e04b-FsCYh-dMQzvA/exec';
 
+// Unified Google Apps Script POST helper.
+// Important: do not send Content-Type here, because Google Apps Script can block
+// browser requests with CORS preflight when custom headers are used.
+async function apiPost(payload) {
+  const res = await fetch(SHEET_URL, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+
+  const text = await res.text();
+  let data;
+
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Invalid response from Apps Script: ' + text);
+  }
+
+  if (data && data.ok === false) {
+    throw new Error(data.error || 'Apps Script returned an error');
+  }
+
+  return data;
+}
+
 let expenses = [];
 let budgets  = [];
 
@@ -247,12 +272,7 @@ function today(){ return new Date().toISOString().slice(0,10); }
 // ── Load from Sheets ───────────────────────────────────
 async function loadFromSheets() {
   try {
-    const res = await fetch(SHEET_URL, {
-      method: 'POST',
-      body: JSON.stringify({type:'getAll'}),
-      headers: {'Content-Type':'application/json'}
-    });
-    const data = await res.json();
+    const data = await apiPost({type:'getAll'});
     expenses = (data.expenses || []).map(e => ({
       ...e,
       amount: parseFloat(e.amount) || 0,
@@ -292,11 +312,7 @@ async function addExpense() {
   showToast('✅ Saving to Google Sheets...');
 
   try {
-    await fetch(SHEET_URL, {
-      method:'POST',
-      body: JSON.stringify({type:'expense', data: entry}),
-      headers:{'Content-Type':'application/json'}
-    });
+    await apiPost({type:'expense', data: entry});
     showToast('✅ Expense saved!');
     setSyncStatus(true);
   } catch {
@@ -311,11 +327,7 @@ async function deleteExpense(id) {
   renderAll();
   showToast('🗑️ Deleting...');
   try {
-    await fetch(SHEET_URL, {
-      method:'POST',
-      body: JSON.stringify({type:'delete', sheetName:'Expenses', id}),
-      headers:{'Content-Type':'application/json'}
-    });
+    await apiPost({type:'delete', sheetName:'Expenses', id});
     showToast('🗑️ Expense deleted');
   } catch { showToast('⚠️ Delete sync failed'); }
 }
@@ -334,11 +346,7 @@ async function addBudget() {
   showToast('✅ Saving to Google Sheets...');
 
   try {
-    await fetch(SHEET_URL, {
-      method:'POST',
-      body: JSON.stringify({type:'budget', data: entry}),
-      headers:{'Content-Type':'application/json'}
-    });
+    await apiPost({type:'budget', data: entry});
     showToast('✅ Budget source saved!');
     setSyncStatus(true);
   } catch {
@@ -352,11 +360,7 @@ async function deleteBudget(id) {
   budgets = budgets.filter(b => b.id !== id);
   renderAll();
   try {
-    await fetch(SHEET_URL, {
-      method:'POST',
-      body: JSON.stringify({type:'delete', sheetName:'Budget', id}),
-      headers:{'Content-Type':'application/json'}
-    });
+    await apiPost({type:'delete', sheetName:'Budget', id});
     showToast('🗑️ Budget source removed');
   } catch { showToast('⚠️ Delete sync failed'); }
 }
